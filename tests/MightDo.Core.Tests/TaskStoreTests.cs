@@ -61,6 +61,25 @@ public class TaskStoreTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Opening the folder in Finder or Explorer is enough to plant one of
+    /// these, and none of them is anybody's lost edit.
+    /// </summary>
+    [Theory]
+    [InlineData(".DS_Store")]
+    [InlineData("._01m07z000000000000000000t1.json")]
+    [InlineData("desktop.ini")]
+    [InlineData("Thumbs.db")]
+    public async Task OperatingSystemHousekeepingFilesAreNotConflicts(string name)
+    {
+        var workspace = CopyFixtureWorkspace();
+        await File.WriteAllTextAsync(Path.Combine(workspace.TasksDir, name), "not ours");
+
+        var loaded = await new TaskStore(workspace).LoadAsync();
+
+        Assert.DoesNotContain(loaded.Conflicts, conflict => conflict.FileName == name);
+    }
+
     [Fact]
     public async Task KeepsTrashedTasksOutOfTheOrdinaryLoad()
     {

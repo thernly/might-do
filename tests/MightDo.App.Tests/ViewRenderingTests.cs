@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
@@ -317,6 +319,35 @@ public class ViewRenderingTests : IDisposable
         // The glossary's term, not "Stage".
         Assert.Contains(texts, text => text.Contains("Status Types"));
         Assert.DoesNotContain(texts, text => text.Contains("Stage"));
+    }
+
+    /// <summary>
+    /// The name boxes write back on losing focus, and Enter does not move
+    /// focus — so Enter has to push what was typed before it renames.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task PressingEnterInAStatusNameBoxRenamesItToWhatWasJustTyped()
+    {
+        var workspace = await OpenWorkspaceAsync();
+        var settings = workspace.CreateSettingsViewModel();
+        _disposables.Add(settings);
+
+        var window = new SettingsWindow { DataContext = settings };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        var row = settings.Statuses.First(s => s.Name == "Blocked");
+        var box = Descendants<TextBox>(window).First(b => ReferenceEquals(b.DataContext, row));
+
+        box.Focus();
+        box.Text = "Waiting";
+        Assert.True(box.IsFocused);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        if (settings.RenameStatusCommand.ExecutionTask is { } renaming) await renaming;
+
+        Assert.Contains(settings.Statuses, s => s.Name == "Waiting");
+        Assert.DoesNotContain(settings.Statuses, s => s.Name == "Blocked");
     }
 
     /// <summary>

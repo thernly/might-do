@@ -193,6 +193,12 @@ Be liberal, and never lose a task quietly.
   statuses every task refers to, so seeding a fresh one over it would orphan
   every task in the folder. Only a *missing* config is seeded — never an
   unreadable one, and the unreadable file is left exactly as it was found.
+- **A config is seeded when a workspace is opened, never while it is open.** A
+  sync client replaces a file by deleting it and creating it again, sometimes
+  by way of an empty placeholder, and a rescan can land in between. A config
+  that was there and is now missing or empty refuses that reload and keeps the
+  one in memory; seeding would mint six new statuses none of the tasks refer
+  to, and could then win the sync against the real file.
 - **Parsing is not the same as being usable.** A required key being present says
   nothing about its value: `"summary": null`, `"steps": [null]` and
   `"reminders": null` all parse. The whole object is checked at the boundary —
@@ -322,8 +328,12 @@ somewhere else** — in practice a sync client's conflict copy:
 These are surfaced in the app for the user to resolve, never loaded and never
 ignored — silently skipping them is how you discover months later that an edit
 was lost. The task id is recovered by finding an embedded 26-character ULID in
-the name, and is null when there isn't one. Our own in-flight `.tmp` files are
-the one exception and are skipped.
+the name, and is null when there isn't one. Two kinds of file are skipped: our
+own in-flight `.tmp` files, and the ones an operating system keeps in a folder
+for itself — any name beginning with `.` (Finder's `.DS_Store`, and the
+`._<name>` companion macOS writes beside each file on exFAT and SMB volumes),
+`desktop.ini` and `Thumbs.db`, the last two matched case-insensitively. Nobody's
+edit is in any of those.
 
 The workspace root is scanned the same way: any `config*.json` that is not
 `config.json` is somebody else's copy of the one shared file, and a lost status
@@ -334,10 +344,13 @@ or category is as much a lost edit as a task is.
 Deleting moves the task file, and its attachments, into `.trash/` — deliberately
 not a `deleted` flag. Keeping trashed tasks out of every query by construction
 means no filter can ever forget to exclude them. Files in the trash keep exactly
-the shape above. If a name is already taken there, the incoming file gets a
-millisecond timestamp appended rather than clobbering what is there. Nothing
-purges the trash automatically: destroying data on a timer is worse than a
-folder that grows.
+the shape above. Nothing already in the trash is ever clobbered. A task file
+whose id is already there — the task was trashed, came back, and is being
+trashed again — takes the canonical `<id>.json`, and the older copy is renamed
+aside in the conflict-copy shape first, so the trash lists and restores the
+version most recently trashed. An attachment whose name is taken gets a
+millisecond timestamp appended instead. Nothing purges the trash automatically:
+destroying data on a timer is worse than a folder that grows.
 
 Removing a single attachment from a task moves its bytes into
 `.trash/attachments/` too; nothing in a workspace is deleted outright.
@@ -349,6 +362,11 @@ would report success while the task's file said something else, and the next
 rescan would silently undo the restore. If the rest of the restore then fails
 and is put back, the conflict copy stays where it is: it is the only copy of
 that version, and it is reported like any other.
+
+Restoring a task whose attachment is already back in `attachments/` leaves the
+trashed copy where it is: the stored name carries the attachment's id, so the
+bytes there are the same bytes, and moving a second copy in beside them would
+only create a file no task refers to.
 
 Trashing and restoring move several files with no way to do them as one
 operation, so a run that fails partway puts back whatever it already moved. A

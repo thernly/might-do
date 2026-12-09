@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MightDo.App.ViewModels;
@@ -61,6 +63,27 @@ public class DetailPaneDropdownTests : IDisposable
 
         Assert.Equal(picked, workspace.Detail!.SelectedCategory?.Name);
         Assert.Equal(picked, workspace.Tasks.Single().CategoryName);
+    }
+
+    [AvaloniaFact]
+    public async Task PressingEnterInTheTagsBoxAppliesWhatWasJustTyped()
+    {
+        // The box writes back on losing focus, and Enter does not move focus.
+        var (window, workspace) = await OpenAsync();
+        SelectRow(window, workspace);
+        var box = window.GetVisualDescendants().OfType<TextBox>()
+            .First(candidate => candidate.Name == "TagsBox");
+
+        box.Focus();
+        box.Text = "urgent";
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        if (workspace.Detail!.CommitTagsCommand.ExecutionTask is { } committing) await committing;
+        await SettleAsync(workspace);
+
+        var persisted = await _store.LoadAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(["urgent"], persisted.Config.Tags.Select(tag => tag.Name));
+        Assert.Single(persisted.Tasks.Single().TagIds);
     }
 
     [AvaloniaFact]

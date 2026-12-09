@@ -73,6 +73,19 @@ public sealed record ImportPlan
     /// <inheritdoc cref="NotesRemoved"/>
     public int StepsRemoved { get; init; }
 
+    /// <summary>
+    /// The file this was planned from and the workspace state it was planned
+    /// against, when a session built it.
+    /// </summary>
+    /// <remarks>
+    /// A preview stays on screen for as long as the user reads it, and the
+    /// workspace does not wait: a reminder fires, a synced edit lands, a task is
+    /// trashed. The tasks in <see cref="Changes"/> are finished records, so
+    /// writing them after any of that would put the older version back. With
+    /// this the session can tell the workspace has moved and plan again.
+    /// </remarks>
+    internal (string Csv, ImportOptions? Options, object Basis)? Origin { get; init; }
+
     public int CreateCount => Changes.Count(change => change.Kind is ImportRowKind.Create);
 
     public int UpdateCount => Changes.Count(change => change.Kind is ImportRowKind.Update);
@@ -111,7 +124,11 @@ public sealed record ImportPlan
         var now = Instants.Now(time ?? TimeProvider.System);
         var trashed = trashedIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var byId = tasks.ToDictionary(task => task.Id, StringComparer.OrdinalIgnoreCase);
+        // First wins, here and for names below: the snapshot tolerates a
+        // repeated id or name, so planning an import has to as well.
+        var byId = tasks
+            .DistinctBy(task => task.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(task => task.Id, StringComparer.OrdinalIgnoreCase);
         var errors = new List<CsvRowError>(read.Errors);
         var changes = new List<ImportChange>();
         var names = new NameResolver(config, options.CreateCategoriesAndTags);
@@ -208,8 +225,10 @@ public sealed record ImportPlan
 
         // The one place a completion date is taken from outside the app, and
         // only where it is consistent with the status the task is landing in.
-        return config.IsFinal(row.StatusId) && row.CompletedAt is { } completed
-            ? task.WithCompletion(completed)
+        // A file that gives none gets the moment of import, as moving the task
+        // there by hand would: Final with no date reads as not complete.
+        return config.IsFinal(row.StatusId)
+            ? task.WithCompletion(row.CompletedAt ?? now)
             : task;
     }
 
@@ -356,11 +375,13 @@ public sealed record ImportPlan
     /// </remarks>
     private sealed class NameResolver(WorkspaceConfig config, bool create)
     {
-        private readonly Dictionary<string, string> _categories =
-            config.Categories.ToDictionary(c => c.Name, c => c.Id, StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _categories = config.Categories
+            .DistinctBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(c => c.Name, c => c.Id, StringComparer.OrdinalIgnoreCase);
 
-        private readonly Dictionary<string, string> _tags =
-            config.Tags.ToDictionary(t => t.Name, t => t.Id, StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _tags = config.Tags
+            .DistinctBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(t => t.Name, t => t.Id, StringComparer.OrdinalIgnoreCase);
 
         private readonly List<Category> _newCategories = [];
         private readonly List<Tag> _newTags = [];

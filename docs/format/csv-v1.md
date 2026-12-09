@@ -56,10 +56,10 @@ JSON reader:
 | `status` | status **name** | | Required; must already exist |
 | `statusType` | `initial`/`active`/`final` | Written | **Ignored.** Informational only |
 | `category` | category **name** | | Blank clears; unknown name is created if the option is on |
-| `tags` | names, `;`-separated | | Blank clears; unknown names created if the option is on; capped at 10 |
-| `priority` | `low`/`medium`/`high`/`critical` | | Default `medium` |
+| `tags` | names, `;`-separated | | Blank clears; unknown names created if the option is on; capped at 10; a name containing `,` is a row error |
+| `priority` | `low`/`medium`/`high`/`critical` | | Default `medium`. One of the four names, in any case — not a number |
 | `dueDate` | `yyyy-MM-dd` | | Blank clears |
-| `completedAt` | ISO-8601 instant, UTC | Written | Honoured **only** when creating a task directly into a `final` status; ignored otherwise |
+| `completedAt` | ISO-8601 instant, UTC | Written | Honoured **only** when creating a task directly into a `final` status, where a blank or absent one becomes the moment of import; ignored otherwise |
 | `estimateMinutes` | int ≥ 0 | | Blank clears |
 | `totalTimeMinutes` | int ≥ 0 | | Blank clears |
 | `steps` | grammar below | | |
@@ -171,6 +171,9 @@ what you can go and look at in your spreadsheet.
   Settings first.
 - An unparseable `priority`, `dueDate`, `completedAt`, `createdAt`, `reminders`
   entry, or a negative or non-integer `estimateMinutes`/`totalTimeMinutes`.
+- A tag with a comma in its name. The app lists a task's tags separated by
+  commas, so such a tag would come back out of the detail pane as two; tag
+  names may not contain `,` or `;` anywhere in the app.
 - An `id` that is not a ULID.
 - A **duplicate `id` within the file** — both rows are errors, because there is
   no honest way to choose which one wins.
@@ -189,6 +192,13 @@ field is left unset for that row.
 
 A task in the workspace that has **no row in the file is left alone**. Import is
 never a deletion: the file is a set of changes, not a mirror.
+
+**The preview is applied to the workspace as it is when you press Import**, not
+as it was when the preview was drawn. If anything changed in between — a
+reminder fired, a synced edit landed, a task was trashed — the file is planned
+again at that moment, so the other change is kept and a trashed task stays
+trashed. The result line reports what was actually done, which can then differ
+from the preview's counts.
 
 ## Lossiness
 

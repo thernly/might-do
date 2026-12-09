@@ -118,7 +118,10 @@
               <Border Classes="row">
                 <StackPanel Spacing="4">
                   <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto">
-                    <TextBox Grid.Column="0" Text="{Binding Name, UpdateSourceTrigger=LostFocus}"
+                    <!-- The three name boxes write back as they are typed in, not
+                         on losing focus: Enter does not move focus, so it would
+                         otherwise rename to the name as it was before the edit. -->
+                    <TextBox Grid.Column="0" Text="{Binding Name}"
                              MinWidth="150" VerticalAlignment="Center">
                       <TextBox.KeyBindings>
                         <KeyBinding Gesture="Enter"
@@ -217,7 +220,7 @@
             <DataTemplate x:DataType="vm:CategoryRowViewModel">
               <Border Classes="row">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-                  <TextBox Grid.Column="0" Text="{Binding Name, UpdateSourceTrigger=LostFocus}"
+                  <TextBox Grid.Column="0" Text="{Binding Name}"
                            MinWidth="150" VerticalAlignment="Center">
                     <TextBox.KeyBindings>
                       <KeyBinding Gesture="Enter"
@@ -288,7 +291,7 @@
             <DataTemplate x:DataType="vm:TagRowViewModel">
               <Border Classes="row">
                 <Grid ColumnDefinitions="*,Auto,Auto">
-                  <TextBox Grid.Column="0" Text="{Binding Name, UpdateSourceTrigger=LostFocus}"
+                  <TextBox Grid.Column="0" Text="{Binding Name}"
                            MinWidth="150" VerticalAlignment="Center">
                     <TextBox.KeyBindings>
                       <KeyBinding Gesture="Enter"

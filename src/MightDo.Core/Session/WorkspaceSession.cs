@@ -766,7 +766,15 @@ public sealed class WorkspaceSession : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var snapshot = _snapshot;
+        return await PlanImportAsync(_snapshot, csv, options, cancellationToken);
+    }
+
+    private async Task<ImportPlan> PlanImportAsync(
+        WorkspaceSnapshot snapshot,
+        string csv,
+        ImportOptions? options,
+        CancellationToken cancellationToken)
+    {
         var read = TaskCsv.Read(csv, snapshot.Config);
         var trashed = await _store.LoadTrashAsync(cancellationToken);
 
@@ -776,7 +784,10 @@ public sealed class WorkspaceSession : IDisposable
             snapshot.Config,
             trashed.Select(task => task.Id).ToHashSet(StringComparer.OrdinalIgnoreCase),
             options,
-            _time);
+            _time) with
+        {
+            Origin = (csv, options, snapshot),
+        };
     }
 
     /// <summary>
@@ -794,6 +805,14 @@ public sealed class WorkspaceSession : IDisposable
     /// Imports are <see cref="TaskChange.Edit"/>: the user did this to these
     /// tasks, and "recently updated" should say so.
     /// </para>
+    /// <para>
+    /// A plan made by <see cref="PlanImportAsync(string, ImportOptions?, CancellationToken)"/>
+    /// is applied as previewed only if the workspace is still the one it was
+    /// previewed against. If anything has changed since, the file is planned
+    /// again here, under the gate, so the import lands on the tasks as they are
+    /// now: an edit made in the meantime is kept, and a task trashed in the
+    /// meantime stays trashed. The outcome counts what was actually done.
+    /// </para>
     /// </remarks>
     /// <exception cref="PartiallyAppliedException">
     /// A write failed partway. What landed stays written, as everywhere else in
@@ -807,6 +826,12 @@ public sealed class WorkspaceSession : IDisposable
 
         await CascadeAsync(async snapshot =>
         {
+            if (plan.Origin is { } origin && !ReferenceEquals(origin.Basis, snapshot))
+            {
+                plan = await PlanImportAsync(
+                    snapshot, origin.Csv, origin.Options, cancellationToken);
+            }
+
             var config = snapshot.Config;
             if (plan.NewCategories.Count > 0 || plan.NewTags.Count > 0)
             {
@@ -863,7 +888,7 @@ public sealed class WorkspaceSession : IDisposable
                 tag => string.Equals(tag.Name, name, StringComparison.OrdinalIgnoreCase));
             if (existing is not null) return (snapshot, existing);
 
-            var created = new Tag(Ulid.New(), name);
+            var created = new Tag(Ulid.New(), RequireTagName(name));
             var config = snapshot.Config with { Tags = [.. snapshot.Config.Tags, created] };
             await SaveConfigAsync(config, cancellationToken);
             return (WithConfig(snapshot, config), created);
@@ -872,8 +897,28 @@ public sealed class WorkspaceSession : IDisposable
     public Task UpdateTagAsync(Tag tag, CancellationToken cancellationToken = default) =>
         ConfigAsync(config => config with
         {
-            Tags = [.. config.Tags.Select(t => t.Id == tag.Id ? tag : t)],
+            Tags =
+            [
+                .. config.Tags.Select(
+                    t => t.Id == tag.Id ? tag with { Name = RequireTagName(tag.Name) } : t),
+            ],
         }, cancellationToken);
+
+    /// <summary>
+    /// Refuses a tag name that could not survive being listed.
+    /// </summary>
+    /// <remarks>
+    /// A task's tags are written as one list in two places — separated by commas
+    /// in the detail pane, by semicolons in a CSV — and both are read back by
+    /// splitting on the separator. A name containing one would come back as two
+    /// tags, replacing the original on every task that carried it.
+    /// </remarks>
+    private static string RequireTagName(string name) =>
+        name.AsSpan().ContainsAny(',', ';')
+            ? throw new InvalidOperationException(
+                "A tag name cannot contain a comma or a semicolon: lists of tags are "
+                + "separated by them.")
+            : name;
 
     /// <summary>
     /// Deletes a tag, detaching it from every task. Unlike statuses and

@@ -116,6 +116,51 @@ public class CsvImportTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// <c>Enum.TryParse</c> on its own also accepts any number and a
+    /// comma-separated list, neither of which is a priority.
+    /// </summary>
+    [Theory]
+    [InlineData("7")]
+    [InlineData("1")]
+    [InlineData("\"low,high\"")]
+    public void APriorityThatIsNotOneOfTheFourNamesIsARowError(string cell)
+    {
+        var plan = PlanFor(Csv(
+            "summary,status,priority", $"Anything,{StatusNamed(StatusType.Initial)},{cell}"));
+
+        Assert.Equal("priority", Assert.Single(plan.Errors).Column);
+        Assert.Empty(plan.Changes);
+    }
+
+    /// <summary>
+    /// The detail pane lists a task's tags separated by commas, so a tag with
+    /// one in its name would come back out of that box as two.
+    /// </summary>
+    [Fact]
+    public void ATagContainingACommaIsARowError()
+    {
+        var plan = PlanFor(Csv(
+            "summary,status,tags", $"Anything,{StatusNamed(StatusType.Initial)},\"home, garden\""));
+
+        Assert.Equal("tags", Assert.Single(plan.Errors).Column);
+        Assert.Empty(plan.Changes);
+    }
+
+    [Theory]
+    [InlineData("home, garden")]
+    [InlineData("a;b")]
+    public async Task ATagCannotBeNamedWithASeparatorTagListsAreSplitOn(string name)
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _session.AddTagAsync(name));
+
+        var tag = await _session.AddTagAsync("plain");
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _session.UpdateTagAsync(tag with { Name = name }));
+
+        Assert.DoesNotContain(Config.Tags, existing => existing.Name == name);
+    }
+
+    /// <summary>
     /// Quietly recreating a trashed task beside its own trashed copy is how a
     /// user ends up with two of it.
     /// </summary>
@@ -162,6 +207,23 @@ public class CsvImportTests : IAsyncLifetime
         var change = Assert.Single(plan.Changes);
         Assert.Null(change.Task.CategoryId);
         Assert.Empty(change.Task.TagIds);
+    }
+
+    /// <summary>
+    /// Nothing stops two categories sharing a name — two machines can each add
+    /// one — and that must not take import away.
+    /// </summary>
+    [Fact]
+    public async Task TwoCategoriesSharingANameDoNotStopAnImport()
+    {
+        var first = await _session.AddCategoryAsync("Allotment", Category.Palette[0].Value);
+        await _session.AddCategoryAsync("allotment", Category.Palette[0].Value);
+
+        var plan = await _session.PlanImportAsync(Csv(
+            "summary,status,category", $"One,{StatusNamed(StatusType.Initial)},allotment"));
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(first.Id, Assert.Single(plan.Changes).Task.CategoryId);
     }
 
     // ---- what an update may and may not touch ------------------------------
@@ -262,6 +324,19 @@ public class CsvImportTests : IAsyncLifetime
         Assert.Null(Assert.Single(plan.Changes).Task.CompletedAt);
     }
 
+    /// <summary>
+    /// A task in a Final status with no completion date counts as not complete
+    /// everywhere that asks — overdue, and with no date the pane can correct.
+    /// </summary>
+    [Fact]
+    public void CreatingIntoAFinalStatusWithNoCompletionDateStampsOne()
+    {
+        var plan = PlanFor(Csv(
+            "summary,status,dueDate", $"Migrated,{StatusNamed(StatusType.Final)},2020-01-10"));
+
+        Assert.NotNull(Assert.Single(plan.Changes).Task.CompletedAt);
+    }
+
     [Fact]
     public void MovingBetweenTwoFinalStatusesKeepsTheOriginalMoment()
     {
@@ -337,6 +412,50 @@ public class CsvImportTests : IAsyncLifetime
         var written = _session.Snapshot.TaskById(existing.Id)!;
         Assert.Equal("Renamed by import", written.Summary);
         Assert.True(written.UpdatedAt > existing.UpdatedAt);
+    }
+
+    // ---- the workspace moving between the preview and the apply ------------
+
+    [Fact]
+    public async Task AnEditMadeWhileThePreviewWasOpenSurvivesTheImport()
+    {
+        var existing = _session.Snapshot.Tasks.First();
+        var plan = await _session.PlanImportAsync(Csv("id,summary", $"{existing.Id},Renamed by import"));
+
+        await _session.AddNoteAsync(existing, "Written while the preview was open");
+        await _session.ImportAsync(plan);
+
+        var written = _session.Snapshot.TaskById(existing.Id)!;
+        Assert.Equal("Renamed by import", written.Summary);
+        Assert.Contains(written.Notes, note => note.Body == "Written while the preview was open");
+    }
+
+    [Fact]
+    public async Task ATaskTrashedWhileThePreviewWasOpenIsNotBroughtBack()
+    {
+        var existing = _session.Snapshot.Tasks.First();
+        var plan = await _session.PlanImportAsync(Csv("id,summary", $"{existing.Id},Renamed by import"));
+
+        await _session.TrashTaskAsync(existing);
+        var outcome = await _session.ImportAsync(plan);
+
+        Assert.Equal(0, outcome.Updated);
+        Assert.Null(_session.Snapshot.TaskById(existing.Id));
+        Assert.False(File.Exists(_session.Workspace.TaskFile(existing.Id)));
+    }
+
+    [Fact]
+    public async Task ATagAddedWhileThePreviewWasOpenIsNotAddedAgain()
+    {
+        var plan = await _session.PlanImportAsync(Csv(
+            "summary,status,tags", $"One,{StatusNamed(StatusType.Initial)},seedlings"));
+
+        var added = await _session.AddTagAsync("seedlings");
+        await _session.ImportAsync(plan);
+
+        Assert.Equal(added.Id, Assert.Single(Config.Tags, tag => tag.Name == "seedlings").Id);
+        Assert.Equal(
+            [added.Id], _session.Snapshot.Tasks.Single(task => task.Summary == "One").TagIds);
     }
 
     [Fact]

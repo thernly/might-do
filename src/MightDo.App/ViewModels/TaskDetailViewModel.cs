@@ -319,12 +319,21 @@ public sealed partial class TaskDetailViewModel : ViewModelBase
             task.Id));
     }
 
+    /// <param name="typed">
+    /// What is in the box, when Enter was pressed in it. The box writes back on
+    /// losing focus and Enter does not move focus, so <see cref="TagNames"/>
+    /// would otherwise still hold the list as it was before the edit. Null from
+    /// the button, which took focus — and so the text — on the way to being
+    /// pressed.
+    /// </param>
     [RelayCommand]
-    private Task CommitTagsAsync() => Guarded(async () =>
+    private Task CommitTagsAsync(string? typed) => Guarded(async () =>
     {
         if (_loading) return;
         var task = Current;
         if (task is null) return;
+
+        if (typed is not null) TagNames = typed;
 
         var names = TagNames
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

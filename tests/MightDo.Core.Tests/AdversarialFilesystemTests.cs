@@ -139,11 +139,15 @@ public class AdversarialFilesystemTests : IDisposable
 
         // Away, and back with an edit made on the machine that had it.
         var contents = await File.ReadAllTextAsync(Workspace.TaskFile(task.Id));
+        var config = await File.ReadAllTextAsync(Workspace.ConfigFile);
         Directory.Delete(_root, recursive: true);
         await Assert.ThrowsAsync<WorkspaceUnavailableException>(
             () => session.EditTaskAsync(task, current => current with { Summary = "Lost" }));
 
+        // The whole folder comes back, config included: one that returned
+        // without it would be refused rather than given a freshly seeded one.
         Directory.CreateDirectory(Path.Combine(_root, "tasks"));
+        await File.WriteAllTextAsync(Workspace.ConfigFile, config);
         await File.WriteAllTextAsync(
             Workspace.TaskFile(task.Id),
             contents.Replace("Ours", "Edited on the other machine"));

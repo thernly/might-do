@@ -166,6 +166,70 @@ public class DeletionAndLockingTests : IAsyncLifetime
         Assert.Single(Directory.GetFiles(Workspace.TrashAttachmentsDir));
     }
 
+    [Fact]
+    public async Task TrashingATaskAgainAfterItCameBackKeepsTheNewerCopyRestorable()
+    {
+        var task = await _session.CreateTaskAsync("First version");
+        await _session.TrashTaskAsync(task);
+
+        // Another machine's edit syncs the task back into tasks/.
+        File.Copy(Workspace.TrashedTaskFile(task.Id), Workspace.TaskFile(task.Id));
+        await _session.RefreshAsync();
+        var edited = await _session.EditTaskAsync(
+            _session.Snapshot.TaskById(task.Id)!,
+            current => current with { Summary = "Second version" });
+
+        await _session.TrashTaskAsync(edited);
+
+        // The trash lists, and so restores, the version just trashed — and the
+        // older copy is still on disk beside it rather than overwritten.
+        Assert.Equal("Second version", Assert.Single(await _session.LoadTrashAsync()).Summary);
+        Assert.Equal(2, Directory.GetFiles(Workspace.TrashTasksDir).Length);
+    }
+
+    [Fact]
+    public async Task RestoringLeavesATrashedAttachmentWhoseBytesAreAlreadyBack()
+    {
+        var task = await _session.CreateTaskAsync("Has a file");
+        var source = Path.Combine(_root, "note.txt");
+        await File.WriteAllTextAsync(source, "bytes");
+        var stored = (await _session.AttachFileAsync(task, source)).Attachments.Single().StoredName;
+        await _session.TrashTaskAsync(task);
+
+        // A sync client puts the attachment back before the task is restored.
+        File.Copy(Workspace.TrashedAttachmentFile(stored), Workspace.AttachmentFile(stored));
+
+        await _session.RestoreTaskAsync(task.Id);
+
+        // No second copy under a name no task refers to.
+        Assert.Equal([stored], Directory.GetFiles(Workspace.AttachmentsDir).Select(Path.GetFileName));
+        Assert.True(File.Exists(Workspace.TrashedAttachmentFile(stored)));
+    }
+
+    // ---- a rescan never invents a config -------------------------------------
+
+    /// <summary>
+    /// A sync client replaces a file by deleting it and creating it again, or
+    /// leaves an empty placeholder first. Seeding in that gap would give the
+    /// workspace six new statuses none of its tasks refer to.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARescanThatFindsTheConfigGoneKeepsTheOneItHad(bool leftEmpty)
+    {
+        var before = _session.Snapshot.Config;
+
+        File.Delete(Workspace.ConfigFile);
+        if (leftEmpty) await File.WriteAllTextAsync(Workspace.ConfigFile, "");
+
+        await Assert.ThrowsAsync<WorkspaceUnavailableException>(() => _session.RefreshAsync());
+
+        Assert.Same(before, _session.Snapshot.Config);
+        Assert.Equal(leftEmpty, File.Exists(Workspace.ConfigFile));
+        if (leftEmpty) Assert.Equal("", await File.ReadAllTextAsync(Workspace.ConfigFile));
+    }
+
     // ---- the lock covers every mutation, and does not fail open -------------
 
     [Fact]
