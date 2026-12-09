@@ -493,8 +493,11 @@ public static class TaskCsv
         }
 
         var priority = Priority.Medium;
+        // The name is checked as well as parsed: Enum.TryParse also accepts any
+        // number ("7") and a comma-separated list ("low,high").
         if (Cell(CsvColumns.Priority) is { Length: > 0 } priorityText
-            && !Enum.TryParse(priorityText.Trim(), ignoreCase: true, out priority))
+            && !(Enum.GetNames<Priority>().Contains(priorityText.Trim(), StringComparer.OrdinalIgnoreCase)
+                 && Enum.TryParse(priorityText.Trim(), ignoreCase: true, out priority)))
         {
             Fail("priority", $"'{priorityText}' is not low, medium, high or critical.");
         }
@@ -518,6 +521,14 @@ public static class TaskCsv
             else Fail("reminders", $"'{entry}' is not a date and time.");
         }
 
+        // The detail pane lists a task's tags separated by commas, so a tag
+        // with one in its name would come back out of that box as two.
+        var tags = Split(Cell(CsvColumns.Tags)).ToList();
+        foreach (var tag in tags.Where(tag => tag.Contains(',', StringComparison.Ordinal)))
+        {
+            Fail("tags", $"'{tag}' has a comma in it, which a tag name cannot. Separate tags with ';'.");
+        }
+
         if (errors.Count != before) return null;
 
         return new CsvRow
@@ -528,7 +539,7 @@ public static class TaskCsv
             Description = Cell(CsvColumns.Description),
             StatusId = statusId,
             CategoryName = Cell(CsvColumns.Category).Trim() is { Length: > 0 } category ? category : null,
-            TagNames = [.. Split(Cell(CsvColumns.Tags)).Take(MightDoTask.MaxTags)],
+            TagNames = [.. tags.Take(MightDoTask.MaxTags)],
             Priority = priority,
             DueDate = dueDate,
             CompletedAt = completedAt,

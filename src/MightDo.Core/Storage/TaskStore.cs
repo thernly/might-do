@@ -98,6 +98,20 @@ public sealed class TaskStore(Workspace workspace)
             return existing;
         }
 
+        // A config this store has already read or written, and now cannot
+        // find, has not become a fresh workspace: a sync client replaces a file
+        // by deleting it and creating it again, sometimes by way of an empty
+        // placeholder, and a rescan can land in between. Seeding there would
+        // hand the workspace six new statuses none of its tasks refer to, with
+        // nothing on disk to keep as a conflict copy.
+        if (_versions.GetValueOrDefault(ConfigKey, WorkspaceFiles.NoFile) != WorkspaceFiles.NoFile)
+        {
+            throw new WorkspaceUnavailableException(
+                $"config.json in {Workspace.Root} is missing or empty — most likely a sync "
+                + "client is partway through replacing it. Nothing has been changed; "
+                + "refresh once it is back.");
+        }
+
         var seed = WorkspaceConfig.Seed();
         await SaveConfigAsync(seed, cancellationToken);
         return seed;
@@ -312,6 +326,15 @@ public sealed class TaskStore(Workspace workspace)
                     Workspace.TrashAttachmentsDir);
             }
 
+            // A copy already in the trash under this id is an older version:
+            // the task was trashed, came back — restored, or synced in from
+            // another machine — and is being trashed again. The one going in
+            // now is the one Restore should find, so the older copy steps
+            // aside under a conflict name rather than the newer one landing
+            // under a name the trash listing does not read.
+            var trashed = Workspace.TrashedTaskFile(task.Id);
+            if (File.Exists(trashed)) WorkspaceFiles.PreserveAsConflict(trashed, DateTime.UtcNow);
+
             moves.Move(Workspace.TaskFile(task.Id), Workspace.TrashTasksDir);
         }
         catch
@@ -371,6 +394,8 @@ public sealed class TaskStore(Workspace workspace)
             // is left where it is rather than overwriting anything.
             foreach (var attachment in task?.Attachments ?? [])
             {
+                if (File.Exists(Workspace.AttachmentFile(attachment.StoredName))) continue;
+
                 moves.Move(
                     Workspace.TrashedAttachmentFile(attachment.StoredName),
                     Workspace.AttachmentsDir);

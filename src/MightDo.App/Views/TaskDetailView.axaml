@@ -108,9 +108,10 @@
                  IsVisible="{Binding VarianceLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
       <TextBlock Classes="label" Text="TAGS (COMMA SEPARATED)" />
-      <TextBox Text="{Binding TagNames, UpdateSourceTrigger=LostFocus}">
+      <TextBox Name="TagsBox" Text="{Binding TagNames, UpdateSourceTrigger=LostFocus}">
         <TextBox.KeyBindings>
-          <KeyBinding Gesture="Enter" Command="{Binding CommitTagsCommand}" />
+          <KeyBinding Gesture="Enter" Command="{Binding CommitTagsCommand}"
+                      CommandParameter="{Binding #TagsBox.Text}" />
         </TextBox.KeyBindings>
       </TextBox>
       <Button Content="Apply tags" Command="{Binding CommitTagsCommand}"

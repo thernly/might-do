@@ -767,7 +767,7 @@ public sealed partial class StatusRowViewModel : ObservableObject
     /// Which of the three types this status is, chosen from a drop-down.
     /// </summary>
     /// <remarks>
-    /// Saved the moment it changes rather than on losing focus, as the name is:
+    /// Saved the moment it changes rather than on Enter, as the name is:
     /// picking from a closed list of three is the whole gesture.
     /// </remarks>
     [ObservableProperty] private StatusType _type;
@@ -831,7 +831,7 @@ public sealed partial class CategoryRowViewModel : ObservableObject
     /// The colour this category is drawn in, chosen from <see cref="ColorOptions"/>.
     /// </summary>
     /// <remarks>
-    /// Saved the moment it changes rather than on losing focus, as the name is:
+    /// Saved the moment it changes rather than on Enter, as the name is:
     /// picking from a list is the whole gesture, and there is nothing further
     /// for the user to finish typing.
     /// </remarks>

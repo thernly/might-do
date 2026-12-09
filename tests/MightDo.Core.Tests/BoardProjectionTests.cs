@@ -101,6 +101,22 @@ public class BoardProjectionTests
         Assert.True(string.CompareOrdinal(column[^1].BoardRank, rank) < 0);
     }
 
+    /// <summary>
+    /// One hand-edited or sync-merged rank at the bottom of a column must not
+    /// stop every new task being created in it.
+    /// </summary>
+    [Fact]
+    public void AppendsBelowTheLastUsableRankWhenTheBottomCardsIsMalformed()
+    {
+        var status = Status(StatusType.Active);
+        List<MightDoTask> tasks = [Task("fine", status, "h"), Task("broken", status, "~")];
+
+        var rank = BoardProjection.RankForBottomOf(BoardProjection.Column(tasks, status.Id));
+
+        Assert.True(Rank.IsValid(rank));
+        Assert.True(string.CompareOrdinal("h", rank) < 0);
+    }
+
     [Fact]
     public void AppendsToAnEmptyColumn()
     {

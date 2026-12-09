@@ -62,8 +62,14 @@ public static class BoardProjection
     /// <summary>
     /// A rank placing a task at the bottom of <paramref name="column"/>.
     /// </summary>
+    /// <remarks>
+    /// Below the last rank that is one, for the reason <see cref="RankBetween"/>
+    /// gives: a malformed rank at the bottom of a column would otherwise refuse
+    /// every new task created in it.
+    /// </remarks>
     public static string RankForBottomOf(IReadOnlyList<MightDoTask> column) =>
-        Rank.Between(column.Count == 0 ? "" : column[^1].BoardRank, "");
+        Rank.Between(
+            column.LastOrDefault(task => Rank.IsValid(task.BoardRank))?.BoardRank ?? "", "");
 
     /// <summary>
     /// A rank placing a task between two others, either of which may be absent

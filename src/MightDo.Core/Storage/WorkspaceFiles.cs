@@ -286,7 +286,7 @@ public static partial class WorkspaceFiles
         foreach (var path in Files(workspace.TasksDir))
         {
             var name = Path.GetFileName(path);
-            if (IsOwnTaskFile(name) || IsInFlightWrite(name)) continue;
+            if (IsOwnTaskFile(name) || IsInFlightWrite(name) || IsHousekeeping(name)) continue;
 
             var match = EmbeddedUlid().Match(name);
             conflicts.Add(new ConflictFile(
@@ -318,6 +318,21 @@ public static partial class WorkspaceFiles
     /// <summary>Our own temporary file, mid-rename.</summary>
     private static bool IsInFlightWrite(string fileName) =>
         fileName.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A file the operating system keeps in a folder for its own purposes.
+    /// </summary>
+    /// <remarks>
+    /// Finder's <c>.DS_Store</c>, the <c>._name</c> companion macOS writes
+    /// beside every file on a volume without extended attributes, Explorer's
+    /// <c>desktop.ini</c> and <c>Thumbs.db</c>. Nobody's edit is in any of
+    /// them, and a banner that reappears each time the folder is looked at
+    /// teaches the user to ignore the banner.
+    /// </remarks>
+    private static bool IsHousekeeping(string fileName) =>
+        fileName.StartsWith('.')
+        || fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)
+        || fileName.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase);
 
     [GeneratedRegex(
         "([0-9A-HJKMNP-TV-Z]{26})",
